@@ -1,0 +1,128 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Multi-Account Facebook Reactor</title>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+<style>
+  body { background: #000; color: #bfefff; font-family: Poppins, sans-serif; }
+  .card { background: rgba(0,0,0,0.45); border: 1px solid rgba(0,255,255,0.12); padding: 18px; border-radius: 14px; }
+  textarea { background: transparent; color: #dff; border: 1px dashed rgba(0,255,255,0.12); padding: 10px; border-radius: 8px; }
+  .glow { text-shadow: 0 0 8px #00d0ff; }
+</style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6">
+  <div class="max-w-3xl w-full space-y-6">
+    <h1 class="text-3xl font-bold glow text-center">Multi-Account Reactor — Matrix UI</h1>
+
+    <div class="card">
+      <label class="block mb-2">Paste account cookies (one per line). Each line can be either:
+        <ul class="list-disc ml-6">
+          <li><code>c_user=...; xs=...</code> (single cookie string)</li>
+          <li>or a JSON array like <code>[{"name":"c_user","value":"..."}]</code> — leave as one-line per account</li>
+        </ul>
+      </label>
+      <textarea id="cookiesInput" rows="6" placeholder="c_user=...; xs=...⏎c_user=...; xs=..." class="w-full"></textarea>
+    </div>
+
+    <div class="card grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <label>Facebook Post URL</label>
+        <input id="postUrl" class="w-full p-3 mt-1 bg-transparent border border-cyan-400 rounded" placeholder="https://www.facebook.com/.../posts/POST_ID" />
+      </div>
+
+      <div>
+        <label>Reaction</label>
+        <select id="reaction" class="w-full p-3 mt-1 bg-transparent border border-cyan-400 rounded">
+          <option value="LIKE">Like</option>
+          <option value="LOVE">Love</option>
+          <option value="HAHA">Haha</option>
+          <option value="WOW">Wow</option>
+          <option value="SAD">Sad</option>
+          <option value="ANGRY">Angry</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card flex items-center gap-4">
+      <div>
+        <label>Delay between accounts (ms)</label>
+        <input id="delay" type="number" value="2000" class="p-2 bg-transparent border border-cyan-400 rounded w-40" />
+      </div>
+      <div>
+        <label>Concurrency</label>
+        <input id="concurrency" type="number" value="1" class="p-2 bg-transparent border border-cyan-400 rounded w-24" />
+      </div>
+
+      <div class="ml-auto">
+        <button id="startBtn" class="bg-cyan-500 text-black px-4 py-2 rounded font-bold">Start Reactions</button>
+      </div>
+    </div>
+
+    <div id="log" class="card h-56 overflow-auto text-sm">
+      <div class="font-semibold">Log</div>
+      <div id="logContent" class="mt-2"></div>
+    </div>
+  </div>
+
+<script>
+const API_BASE = "http://localhost:3000"; // change if hosted elsewhere
+
+function appendLog(msg) {
+  const c = document.getElementById("logContent");
+  const p = document.createElement("div");
+  p.innerHTML = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  c.prepend(p);
+}
+
+document.getElementById("startBtn").addEventListener("click", async () => {
+  const cookiesRaw = document.getElementById("cookiesInput").value.trim();
+  const postUrl = document.getElementById("postUrl").value.trim();
+  const reaction = document.getElementById("reaction").value;
+  const delay = parseInt(document.getElementById("delay").value) || 2000;
+  const concurrency = parseInt(document.getElementById("concurrency").value) || 1;
+
+  if (!cookiesRaw || !postUrl) {
+    appendLog("Fill cookies and post URL first.");
+    return;
+  }
+
+  // build cookies array lines
+  const lines = cookiesRaw.split("\n").map(l=>l.trim()).filter(Boolean);
+  const cookies = lines.map(line => {
+    // try parse JSON
+    try {
+      const parsed = JSON.parse(line);
+      if (Array.isArray(parsed)) return parsed; // already array of objects
+      if (typeof parsed === 'object' && parsed.name) return [parsed];
+    } catch (e) {}
+    // fallback: treat as "name=value; name2=value2" string
+    // We'll send raw string and server will parse
+    return line;
+  });
+
+  appendLog(`Sending reactions to ${lines.length} accounts (reaction: ${reaction})...`);
+
+  try {
+    const r = await fetch(`${API_BASE}/api/react`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cookies, postUrl, reaction, delayMs: delay, concurrency })
+    });
+    const data = await r.json();
+    if (r.ok) {
+      appendLog(`Server response: ${data.summary}`);
+      for (const item of data.results) {
+        appendLog(`${item.cookiePreview} → ${item.result.ok ? 'OK' : 'FAILED'} ${item.result.error ? ' - ' + item.result.error : ''}`);
+      }
+    } else {
+      appendLog(`Error from server: ${data.error || JSON.stringify(data)}`);
+    }
+  } catch (err) {
+    appendLog("Network error: " + err.message);
+  }
+});
+</script>
+</body>
+</html>
